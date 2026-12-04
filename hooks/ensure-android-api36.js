@@ -18,7 +18,7 @@ function writeIfChanged(file, content) {
 
 function upsertProperty(text, key, value) {
   const line = `${key}=${value}`;
-  const pattern = new RegExp(`^\\s*${key.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\$&')}\\s*=.*$`, 'm');
+  const pattern = new RegExp(`^\\s*${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*=.*$`, 'm');
   if (pattern.test(text)) return text.replace(pattern, line);
   return text.replace(/\s*$/, '') + '\n' + line + '\n';
 }
@@ -34,12 +34,17 @@ function replaceRequired(text, oldValue, newValue, label) {
 function patchGradleConfig(androidRoot) {
   const file = path.join(androidRoot, 'cdv-gradle-config.json');
   if (!fs.existsSync(file)) return;
+
   const cfg = JSON.parse(fs.readFileSync(file, 'utf8'));
   cfg.MIN_SDK_VERSION = Math.max(Number(cfg.MIN_SDK_VERSION || 0), 24);
   cfg.SDK_VERSION = 36;
   cfg.COMPILE_SDK_VERSION = 36;
   cfg.MIN_BUILD_TOOLS_VERSION = '36.0.0';
-  if (Object.prototype.hasOwnProperty.call(cfg, 'BUILD_TOOLS_VERSION')) cfg.BUILD_TOOLS_VERSION = '36.0.0';
+
+  if (Object.prototype.hasOwnProperty.call(cfg, 'BUILD_TOOLS_VERSION')) {
+    cfg.BUILD_TOOLS_VERSION = '36.0.0';
+  }
+
   writeIfChanged(file, JSON.stringify(cfg, null, 2) + '\n');
   log('cdv-gradle-config.json forced to compile/target API 36.');
 }
@@ -47,10 +52,12 @@ function patchGradleConfig(androidRoot) {
 function patchGradleProperties(androidRoot) {
   const file = path.join(androidRoot, 'gradle.properties');
   let text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+
   text = upsertProperty(text, 'cdvMinSdkVersion', '24');
   text = upsertProperty(text, 'cdvSdkVersion', '36');
   text = upsertProperty(text, 'cdvCompileSdkVersion', '36');
   text = upsertProperty(text, 'cdvBuildToolsVersion', '36.0.0');
+
   writeIfChanged(file, text);
 }
 
@@ -59,21 +66,27 @@ function patchGeneratedConfigXml(androidRoot) {
     path.join(androidRoot, 'app', 'src', 'main', 'res', 'xml', 'config.xml'),
     path.join(androidRoot, 'res', 'xml', 'config.xml')
   ];
+
   const prefs = [
     ['android-minSdkVersion', '24'],
     ['android-targetSdkVersion', '36'],
     ['android-compileSdkVersion', '36'],
     ['android-buildToolsVersion', '36.0.0']
   ];
+
   for (const file of candidates) {
     if (!fs.existsSync(file)) continue;
+
     let xml = fs.readFileSync(file, 'utf8');
+
     for (const [name, value] of prefs) {
       const pattern = new RegExp(`<preference\\s+name=["']${name}["']\\s+value=["'][^"']*["']\\s*/>`, 'i');
       const node = `<preference name="${name}" value="${value}" />`;
+
       if (pattern.test(xml)) xml = xml.replace(pattern, node);
       else xml = xml.replace(/<\/widget>\s*$/i, `  ${node}\n</widget>`);
     }
+
     writeIfChanged(file, xml);
   }
 }
@@ -83,9 +96,12 @@ function patchCordovaBaklavaFallback(androidRoot) {
     path.join(androidRoot, 'CordovaLib', 'src', 'org', 'apache', 'cordova', 'CoreAndroid.java'),
     path.join(androidRoot, 'framework', 'src', 'org', 'apache', 'cordova', 'CoreAndroid.java')
   ];
+
   for (const file of candidates) {
     if (!fs.existsSync(file)) continue;
+
     let text = fs.readFileSync(file, 'utf8');
+
     if (text.includes('Build.VERSION_CODES.BAKLAVA')) {
       text = text.replace(/(?:android\.os\.)?Build\.VERSION_CODES\.BAKLAVA/g, '36 /* Android 16 / Baklava */');
       writeIfChanged(file, text);
@@ -102,7 +118,9 @@ function patchBannerLayout(androidRoot) {
 
   for (const file of candidates) {
     if (!fs.existsSync(file)) continue;
+
     let text = fs.readFileSync(file, 'utf8');
+
     if (text.includes('private boolean bannerReserveSpace = true;')) {
       log('Banner non-overlap patch is already present.');
       return;
@@ -111,7 +129,6 @@ function patchBannerLayout(androidRoot) {
     text = replaceRequired(text,
 `    private boolean bannerAtTop;
     private int bannerWidthDp;
-
     private FrameLayout bannerContainer;`,
 `    private boolean bannerAtTop;
     private int bannerWidthDp;
@@ -128,7 +145,6 @@ function patchBannerLayout(androidRoot) {
     text = replaceRequired(text,
 `        bannerAtTop = config.optBoolean("bannerAtTop", false);
         bannerWidthDp = Math.max(0, config.optInt("bannerWidthDp", config.optInt("bannerWidth", 0)));
-
         applyPrivacy(config);`,
 `        bannerAtTop = config.optBoolean("bannerAtTop", false);
         bannerWidthDp = Math.max(0, config.optInt("bannerWidthDp", config.optInt("bannerWidth", 0)));
@@ -190,14 +206,12 @@ function patchBannerLayout(androidRoot) {
         DisplayMetrics metrics = activity.getResources().getDisplayMetrics();
         return Math.max(1, Math.round(metrics.widthPixels / metrics.density));
     }
-
     private void showBanner(CallbackContext callbackContext) {`,
 `    private int calculateBannerWidthDp() {
         if (bannerWidthDp > 0) return bannerWidthDp;
         DisplayMetrics metrics = activity.getResources().getDisplayMetrics();
         return Math.max(1, Math.round(metrics.widthPixels / metrics.density));
     }
-
     private boolean readBannerReserveSpace(JSONObject config, boolean fallback) {
         if (config == null) return fallback;
         if (config.has("reserveSpace")) return config.optBoolean("reserveSpace", fallback);
@@ -208,7 +222,6 @@ function patchBannerLayout(androidRoot) {
         if (config.has("bannerOverlay")) return !config.optBoolean("bannerOverlay", !fallback);
         return fallback;
     }
-
     private int calculateBannerReservedHeightPx(BannerAdSize adSize) {
         int sdkHeightPx = 0;
         try {
@@ -217,7 +230,6 @@ function patchBannerLayout(androidRoot) {
         int requestedHeightPx = bannerHeightDp > 0 ? dpToPx(bannerHeightDp) : 0;
         return Math.max(1, Math.max(sdkHeightPx, requestedHeightPx));
     }
-
     private int dpToPx(int dp) {
         DisplayMetrics metrics = activity.getResources().getDisplayMetrics();
         return Math.max(0, Math.round(dp * metrics.density));
@@ -227,7 +239,6 @@ function patchBannerLayout(androidRoot) {
         DisplayMetrics metrics = activity.getResources().getDisplayMetrics();
         return Math.max(0, Math.round(px / metrics.density));
     }
-
     private void updateBannerContainerHeight(int heightPx) {
         if (bannerContainer == null) return;
         ViewGroup.LayoutParams params = bannerContainer.getLayoutParams();
@@ -247,7 +258,6 @@ function patchBannerLayout(androidRoot) {
         bannerContainer.setLayoutParams(params);
         bannerContainer.requestLayout();
     }
-
     private void applyWebViewReservedSpace(int heightPx) {
         if (!bannerReserveSpace || appWebView == null) {
             clearWebViewReservedSpace();
@@ -279,7 +289,6 @@ function patchBannerLayout(androidRoot) {
             } catch (Throwable ignored) {}
         });
     }
-
     private void clearWebViewReservedSpace() {
         if (!webViewMarginsCaptured || appWebView == null) return;
         View webViewView = appWebView.getView();
@@ -300,7 +309,6 @@ function patchBannerLayout(androidRoot) {
             } catch (Throwable ignored) {}
         });
     }
-
     private void showBanner(CallbackContext callbackContext) {`, 'WebView reserved-space helpers');
 
     text = replaceRequired(text,
@@ -353,77 +361,95 @@ function patchBannerLayout(androidRoot) {
 }
 
 function patchYandexMavenRepository(androidRoot) {
-  const file = path.join(androidRoot, 'settings.gradle');
   const url = 'https://ads.maven.yandex.net/';
 
-  if (!fs.existsSync(file)) {
-    log('settings.gradle not found; Yandex Maven repository could not be configured.');
-    return;
-  }
+  const settingsFile = path.join(androidRoot, 'settings.gradle');
 
-  let text = fs.readFileSync(file, 'utf8');
+  if (fs.existsSync(settingsFile)) {
+    let text = fs.readFileSync(settingsFile, 'utf8');
 
-  if (text.includes(url)) {
-    log('Yandex Maven repository is already configured.');
-    return;
-  }
+    if (text.includes(url)) {
+      log('Yandex Maven repository is already configured in settings.gradle.');
+      return;
+    }
 
-  const repositoriesBlock = text.match(
-    /dependencyResolutionManagement\s*\{[\s\S]*?\brepositories\s*\{/
-  );
+    const match = text.match(
+      /dependencyResolutionManagement\s*\{[\s\S]*?\brepositories\s*\{/
+    );
 
-  if (!repositoriesBlock) {
-    log('dependencyResolutionManagement.repositories block not found in settings.gradle; Yandex Maven repository was not added.');
-    return;
-  }
-
-  const insertAt = repositoriesBlock.index + repositoriesBlock[0].length;
-  const repository = `
-        maven {
-            url = uri('${url}')
-        }
-`;
-
-  text = text.slice(0, insertAt) + repository + text.slice(insertAt);
-  writeIfChanged(file, text);
-  log('Yandex Maven repository added to settings.gradle.');
-}
-
-function patchYandexMavenRepository(androidRoot) {
-  const file = path.join(androidRoot, 'settings.gradle');
-  const url = 'https://ads.maven.yandex.net/';
-
-  if (!fs.existsSync(file)) {
-    log('settings.gradle not found; Yandex Maven repository was not configured.');
-    return;
-  }
-
-  let text = fs.readFileSync(file, 'utf8');
-
-  if (text.includes(url)) {
-    log('Yandex Maven repository is already configured.');
-    return;
-  }
-
-  const repositoriesBlock = text.match(
-    /dependencyResolutionManagement\s*\{[\s\S]*?\brepositories\s*\{/
-  );
-
-  if (!repositoriesBlock) {
-    log('Gradle repositories block not found; Yandex Maven repository was not added.');
-    return;
-  }
-
-  const insertAt = repositoriesBlock.index + repositoriesBlock[0].length;
-  const repository = `
+    if (match) {
+      const insertAt = match.index + match[0].length;
+      const repository = `
             maven {
                 url = uri('${url}')
             }
 `;
 
-  text = text.slice(0, insertAt) + repository + text.slice(insertAt);
-  writeIfChanged(file, text);
-  log('Yandex Maven repository added to settings.gradle.');
+      text = text.slice(0, insertAt) + repository + text.slice(insertAt);
+      writeIfChanged(settingsFile, text);
+      log('Yandex Maven repository added to settings.gradle.');
+      return;
+    }
+  }
+
+  const candidates = [
+    path.join(androidRoot, 'build.gradle'),
+    path.join(androidRoot, 'app', 'build.gradle')
+  ];
+
+  for (const file of candidates) {
+    if (!fs.existsSync(file)) continue;
+
+    let text = fs.readFileSync(file, 'utf8');
+
+    if (text.includes(url)) {
+      log('Yandex Maven repository is already configured in ' + path.basename(file) + '.');
+      return;
+    }
+
+    const allProjectsMatch = text.match(
+      /allprojects\s*\{\s*repositories\s*\{/
+    );
+
+    const repositoriesMatch = text.match(
+      /\brepositories\s*\{/
+    );
+
+    const match = allProjectsMatch || repositoriesMatch;
+
+    if (match) {
+      const insertAt = match.index + match[0].length;
+      const repository = `
+            maven {
+                url = uri('${url}')
+            }
+`;
+
+      text = text.slice(0, insertAt) + repository + text.slice(insertAt);
+      writeIfChanged(file, text);
+      log('Yandex Maven repository added to ' + path.basename(file) + '.');
+      return;
+    }
+  }
+
+  const rootBuildFile = path.join(androidRoot, 'build.gradle');
+  let text = fs.existsSync(rootBuildFile)
+    ? fs.readFileSync(rootBuildFile, 'utf8')
+    : '';
+
+  text += `
+
+allprojects {
+    repositories {
+        maven {
+            url = uri('${url}')
+        }
+    }
+}
+`;
+
+  writeIfChanged(rootBuildFile, text);
+  log('Yandex Maven repository added to root build.gradle.');
 }
 
 module.exports = function (context) {
@@ -431,20 +457,25 @@ module.exports = function (context) {
     const projectRoot = context && context.opts && context.opts.projectRoot
       ? context.opts.projectRoot
       : process.cwd();
+
     const androidRoot = path.join(projectRoot, 'platforms', 'android');
+
     if (!fs.existsSync(androidRoot)) {
       log('Android platform directory is not prepared yet; nothing to patch.');
       return;
     }
+
     patchGradleConfig(androidRoot);
     patchGradleProperties(androidRoot);
-    patchYandexMavenRepository(androidRoot);
     patchYandexMavenRepository(androidRoot);
     patchGeneratedConfigXml(androidRoot);
     patchCordovaBaklavaFallback(androidRoot);
     patchBannerLayout(androidRoot);
+
   } catch (error) {
-    // Do not hide the real Cordova error if a future Cordova layout changes.
-    console.warn('[GDevelopYandexAds/API36] Compatibility hook warning:', error && error.stack ? error.stack : error);
+    console.warn(
+      '[GDevelopYandexAds/API36] Compatibility hook warning:',
+      error && error.stack ? error.stack : error
+    );
   }
 };
