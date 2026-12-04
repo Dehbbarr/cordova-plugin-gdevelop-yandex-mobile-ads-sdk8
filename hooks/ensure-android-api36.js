@@ -389,6 +389,43 @@ function patchYandexMavenRepository(androidRoot) {
   log('Yandex Maven repository added to settings.gradle.');
 }
 
+function patchYandexMavenRepository(androidRoot) {
+  const file = path.join(androidRoot, 'settings.gradle');
+  const url = 'https://ads.maven.yandex.net/';
+
+  if (!fs.existsSync(file)) {
+    log('settings.gradle not found; Yandex Maven repository was not configured.');
+    return;
+  }
+
+  let text = fs.readFileSync(file, 'utf8');
+
+  if (text.includes(url)) {
+    log('Yandex Maven repository is already configured.');
+    return;
+  }
+
+  const repositoriesBlock = text.match(
+    /dependencyResolutionManagement\s*\{[\s\S]*?\brepositories\s*\{/
+  );
+
+  if (!repositoriesBlock) {
+    log('Gradle repositories block not found; Yandex Maven repository was not added.');
+    return;
+  }
+
+  const insertAt = repositoriesBlock.index + repositoriesBlock[0].length;
+  const repository = `
+            maven {
+                url = uri('${url}')
+            }
+`;
+
+  text = text.slice(0, insertAt) + repository + text.slice(insertAt);
+  writeIfChanged(file, text);
+  log('Yandex Maven repository added to settings.gradle.');
+}
+
 module.exports = function (context) {
   try {
     const projectRoot = context && context.opts && context.opts.projectRoot
