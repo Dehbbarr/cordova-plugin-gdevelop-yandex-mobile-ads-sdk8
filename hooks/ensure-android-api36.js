@@ -18,7 +18,8 @@ function writeIfChanged(file, content) {
 
 function upsertProperty(text, key, value) {
   const line = `${key}=${value}`;
-  const pattern = new RegExp(`^\\s*${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*=.*$`, 'm');
+  const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pattern = new RegExp(`^\\s*${escapedKey}\\s*=.*$`, 'm');
   if (pattern.test(text)) return text.replace(pattern, line);
   return text.replace(/\s*$/, '') + '\n' + line + '\n';
 }
@@ -83,8 +84,11 @@ function patchGeneratedConfigXml(androidRoot) {
       const pattern = new RegExp(`<preference\\s+name=["']${name}["']\\s+value=["'][^"']*["']\\s*/>`, 'i');
       const node = `<preference name="${name}" value="${value}" />`;
 
-      if (pattern.test(xml)) xml = xml.replace(pattern, node);
-      else xml = xml.replace(/<\/widget>\s*$/i, `  ${node}\n</widget>`);
+      if (pattern.test(xml)) {
+        xml = xml.replace(pattern, node);
+      } else {
+        xml = xml.replace(/<\/widget>\s*$/i, `  ${node}\n</widget>`);
+      }
     }
 
     writeIfChanged(file, xml);
@@ -103,7 +107,10 @@ function patchCordovaBaklavaFallback(androidRoot) {
     let text = fs.readFileSync(file, 'utf8');
 
     if (text.includes('Build.VERSION_CODES.BAKLAVA')) {
-      text = text.replace(/(?:android\.os\.)?Build\.VERSION_CODES\.BAKLAVA/g, '36 /* Android 16 / Baklava */');
+      text = text.replace(
+        /(?:android\.os\.)?Build\.VERSION_CODES\.BAKLAVA/g,
+        '36 /* Android 16 / Baklava */'
+      );
       writeIfChanged(file, text);
       log('Applied safe literal API 36 fallback in CoreAndroid.java.');
     }
@@ -212,6 +219,7 @@ function patchBannerLayout(androidRoot) {
         DisplayMetrics metrics = activity.getResources().getDisplayMetrics();
         return Math.max(1, Math.round(metrics.widthPixels / metrics.density));
     }
+
     private boolean readBannerReserveSpace(JSONObject config, boolean fallback) {
         if (config == null) return fallback;
         if (config.has("reserveSpace")) return config.optBoolean("reserveSpace", fallback);
@@ -222,6 +230,7 @@ function patchBannerLayout(androidRoot) {
         if (config.has("bannerOverlay")) return !config.optBoolean("bannerOverlay", !fallback);
         return fallback;
     }
+
     private int calculateBannerReservedHeightPx(BannerAdSize adSize) {
         int sdkHeightPx = 0;
         try {
@@ -230,6 +239,7 @@ function patchBannerLayout(androidRoot) {
         int requestedHeightPx = bannerHeightDp > 0 ? dpToPx(bannerHeightDp) : 0;
         return Math.max(1, Math.max(sdkHeightPx, requestedHeightPx));
     }
+
     private int dpToPx(int dp) {
         DisplayMetrics metrics = activity.getResources().getDisplayMetrics();
         return Math.max(0, Math.round(dp * metrics.density));
@@ -239,6 +249,7 @@ function patchBannerLayout(androidRoot) {
         DisplayMetrics metrics = activity.getResources().getDisplayMetrics();
         return Math.max(0, Math.round(px / metrics.density));
     }
+
     private void updateBannerContainerHeight(int heightPx) {
         if (bannerContainer == null) return;
         ViewGroup.LayoutParams params = bannerContainer.getLayoutParams();
@@ -258,6 +269,7 @@ function patchBannerLayout(androidRoot) {
         bannerContainer.setLayoutParams(params);
         bannerContainer.requestLayout();
     }
+
     private void applyWebViewReservedSpace(int heightPx) {
         if (!bannerReserveSpace || appWebView == null) {
             clearWebViewReservedSpace();
@@ -289,6 +301,7 @@ function patchBannerLayout(androidRoot) {
             } catch (Throwable ignored) {}
         });
     }
+
     private void clearWebViewReservedSpace() {
         if (!webViewMarginsCaptured || appWebView == null) return;
         View webViewView = appWebView.getView();
@@ -309,6 +322,7 @@ function patchBannerLayout(androidRoot) {
             } catch (Throwable ignored) {}
         });
     }
+
     private void showBanner(CallbackContext callbackContext) {`, 'WebView reserved-space helpers');
 
     text = replaceRequired(text,
@@ -363,6 +377,7 @@ function patchBannerLayout(androidRoot) {
 function patchYandexMavenRepository(androidRoot) {
   const url = 'https://ads.maven.yandex.net/';
 
+  // First try the Gradle settings-level repository block.
   const settingsFile = path.join(androidRoot, 'settings.gradle');
 
   if (fs.existsSync(settingsFile)) {
@@ -392,6 +407,7 @@ function patchYandexMavenRepository(androidRoot) {
     }
   }
 
+  // If settings.gradle has no suitable block, try project-level Gradle files.
   const candidates = [
     path.join(androidRoot, 'build.gradle'),
     path.join(androidRoot, 'app', 'build.gradle')
@@ -432,6 +448,7 @@ function patchYandexMavenRepository(androidRoot) {
     }
   }
 
+  // Last resort: create an allprojects repository block in the root build file.
   const rootBuildFile = path.join(androidRoot, 'build.gradle');
   let text = fs.existsSync(rootBuildFile)
     ? fs.readFileSync(rootBuildFile, 'utf8')
