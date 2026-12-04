@@ -20,7 +20,7 @@
   <hook type="before_compile" src="hooks/ensure-android-api36.js"/>
 
   <platform name="android">
-    <config-file target="res/xml/config.xml" parent="/*">
+    <config-file target="res/xml/config.xml" parent="/widget">
       <feature name="GDevelopYandexAds">
         <param name="android-package" value="io.gdevelop.yandexads.GDevelopYandexAdsPlugin"/>
       </feature>
