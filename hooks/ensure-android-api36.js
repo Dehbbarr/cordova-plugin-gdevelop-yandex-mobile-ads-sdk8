@@ -352,6 +352,43 @@ function patchBannerLayout(androidRoot) {
   log('Banner plugin Java source was not found yet; it will be retried before compile.');
 }
 
+function patchYandexMavenRepository(androidRoot) {
+  const file = path.join(androidRoot, 'settings.gradle');
+  const url = 'https://ads.maven.yandex.net/';
+
+  if (!fs.existsSync(file)) {
+    log('settings.gradle not found; Yandex Maven repository could not be configured.');
+    return;
+  }
+
+  let text = fs.readFileSync(file, 'utf8');
+
+  if (text.includes(url)) {
+    log('Yandex Maven repository is already configured.');
+    return;
+  }
+
+  const repositoriesBlock = text.match(
+    /dependencyResolutionManagement\s*\{[\s\S]*?\brepositories\s*\{/
+  );
+
+  if (!repositoriesBlock) {
+    log('dependencyResolutionManagement.repositories block not found in settings.gradle; Yandex Maven repository was not added.');
+    return;
+  }
+
+  const insertAt = repositoriesBlock.index + repositoriesBlock[0].length;
+  const repository = `
+        maven {
+            url = uri('${url}')
+        }
+`;
+
+  text = text.slice(0, insertAt) + repository + text.slice(insertAt);
+  writeIfChanged(file, text);
+  log('Yandex Maven repository added to settings.gradle.');
+}
+
 module.exports = function (context) {
   try {
     const projectRoot = context && context.opts && context.opts.projectRoot
@@ -364,6 +401,7 @@ module.exports = function (context) {
     }
     patchGradleConfig(androidRoot);
     patchGradleProperties(androidRoot);
+    patchYandexMavenRepository(androidRoot);
     patchGeneratedConfigXml(androidRoot);
     patchCordovaBaklavaFallback(androidRoot);
     patchBannerLayout(androidRoot);
