@@ -439,6 +439,7 @@ module.exports = function (context) {
     patchGradleConfig(androidRoot);
     patchGradleProperties(androidRoot);
     patchYandexMavenRepository(androidRoot);
+    patchYandexMavenRepository(androidRoot);
     patchGeneratedConfigXml(androidRoot);
     patchCordovaBaklavaFallback(androidRoot);
     patchBannerLayout(androidRoot);
